@@ -4,8 +4,18 @@ package src;
 
 public class Sorting {
     
-    // counting
+    /**
+     * Counting sort by priority (1 = highest .. 3 = lowest).
+     * Stable: flights with the same priority keep their original relative order.
+     * Time O(n + k) with k = 3 priority levels, i.e. O(n). Extra space O(n + k).
+     * Returns a new array; the input is not modified.
+     */
+    
     public static Flight[] countingSortByPriority(Flight[] flights) {
+        if (flights == null) {
+            throw new IllegalArgumentException("flights must not be null");
+        }
+
         int[] count = new int[4]; // priorities 1..3 (index 0 unused)
 
         for (Flight f : flights) {
@@ -27,8 +37,19 @@ public class Sorting {
         return output;
     }
     
-    // radix
+    /**
+     * LSD radix sort by flight ID, comparing characters from the last position to the first.
+     * Each pass is a stable counting sort, so the result is in lexicographic order and
+     * equal IDs keep their original relative order. Shorter IDs sort before longer IDs
+     * that start with them.
+     * Time O(d * (n + k)) with d = longest ID length and k = 257 character buckets.
+     * Extra space O(n + k). Returns a new array; the input is not modified.
+     */
     public static Flight[] radixSortById(Flight[] flights) {
+        if (flights == null) {
+            throw new IllegalArgumentException("flights must not be null");
+        }
+
         int n = flights.length;
 
         // 1. Find the longest ID
@@ -70,11 +91,12 @@ public class Sorting {
         return current;
     }
 
-    // Character at position pos as a number (+1), or 0 if the ID is too short
+    // Character at position pos as a number in 1..256, or 0 if the ID is too short.
+    // Characters above 255 are clamped so the bucket index always stays inside count[257].
     private static int charAt(Flight f, int pos) {
         String id = f.getFlightId();
         if (pos < id.length()) {
-            return id.charAt(pos) + 1;
+            return Math.min(id.charAt(pos), 255) + 1;
         }
         return 0;
     }
