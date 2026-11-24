@@ -1,4 +1,4 @@
-// universal hashing + linear probing
+// universal hashing + linear probing (Lynn)
 
 package src;
 

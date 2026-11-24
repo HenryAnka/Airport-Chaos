@@ -1,4 +1,4 @@
-// counting sort + LSD radix sort
+// counting sort + LSD radix sort (Henry)
 
 package src;
 

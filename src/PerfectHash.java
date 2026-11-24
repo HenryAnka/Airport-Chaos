@@ -1,4 +1,4 @@
-// FKS perfect hashing
+// FKS perfect hashing (Lynn)
 
 package src;
 

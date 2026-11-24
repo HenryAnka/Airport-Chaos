@@ -1,4 +1,4 @@
-// classical + Strassen
+// classical + Strassen (Henry)
 
 package src;
 

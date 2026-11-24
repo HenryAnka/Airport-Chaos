@@ -1,4 +1,4 @@
-// divide & conquer max subarray
+// divide & conquer max subarray (Malak)
 
 package src;
 
