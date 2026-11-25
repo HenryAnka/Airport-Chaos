@@ -3,6 +3,9 @@
 package src;
 
 public class Sorting {
+
+    // when true, the sorts print what each pass does (TRACE command)
+    public static boolean trace = false;
     
     /**
      * Counting sort by priority (1 = highest .. 3 = lowest).
@@ -20,6 +23,11 @@ public class Sorting {
 
         for (Flight f : flights) {
             count[f.getPriority()]++; // 1. count
+        }
+
+        if (trace) {
+            System.out.println("[TRACE] counting sort: flights with priority 1, 2, 3 = "
+                    + count[1] + ", " + count[2] + ", " + count[3]);
         }
 
         for (int p = 2; p <= 3; p++) {
@@ -68,6 +76,9 @@ public class Sorting {
 
         // 3. One counting sort pass per character, from the LAST character to the first
         for (int pos = maxLen - 1; pos >= 0; pos--) {
+            if (trace) {
+                System.out.println("[TRACE] radix sort: pass on character position " + pos);
+            }
             int[] count = new int[257];          // 0 = "no character", 1..256 = ASCII
 
             for (int i = 0; i < n; i++) {        // count

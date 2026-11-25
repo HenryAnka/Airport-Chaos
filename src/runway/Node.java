@@ -31,4 +31,9 @@ public class Node {
     public int compareKey(Node other) {
         return compareKeyTo(other.startTime, other.flightId);
     }
+
+    @Override
+    public String toString() {
+        return flightId + " [" + startTime + " - " + endTime + "]";
+    }
 }

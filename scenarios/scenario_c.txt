@@ -1,0 +1,5 @@
+# Scenario C: mass cancel of flights starting 14:00 to 15:00, all runways
+LOAD data/airport_flights.csv
+STATS
+MASS_CANCEL "2026-11-27 14:00" "2026-11-27 15:00"
+STATS
