@@ -10,15 +10,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.Scanner;
+
+import src.hash.PerfectHash;
 
 public class Main {
 
     private static final long SEED = 42;                       // fixed seed: results are reproducible
     private static final String DEFAULT_CSV = "data/airport_flights.csv";
-    private static final String OFFICIAL_DAY = "2026-11-27";   // simulation date used by ANALYZE
 
     private Scheduler scheduler;                               // null until LOAD
     private boolean trace = false;
@@ -65,7 +67,7 @@ public class Main {
     private static final String[] MENU = {
         "LOAD", "STATS", "LIST_RUNWAY", "FIND", "ADD", "CANCEL", "RESCHEDULE", "CHECK_CONFLICT",
         "RUNWAY_CLOSURE", "EMERGENCY_INSERT", "MASS_CANCEL", "SORT_PRIORITY", "SORT_ID",
-        "ANALYZE", "BENCHMARK", "TRACE", "HELP"
+        "ANALYZE", "BENCHMARK", "RULES", "MATRIX", "TRACE", "HELP"
     };
 
     // A label ending in [x] has the default value x (used when the answer is empty).
@@ -85,8 +87,10 @@ public class Main {
         {"Window start (YYYY-MM-DD HH:MM)", "Window end (YYYY-MM-DD HH:MM)"},
         {"Rows to show [20]"},
         {"Rows to show [20]"},
-        {"Date [" + OFFICIAL_DAY + "]"},
+        {"Date YYYY-MM-DD (empty = date of the loaded flights)"},
         {"Mode: QUICK or FULL [QUICK]"},
+        {"Extra rule IDs to look up (optional, separated by spaces)"},
+        {"Strassen cutoff [64]"},
         {"ON or OFF [ON]"},
         {}
     };
@@ -190,6 +194,8 @@ public class Main {
                 case "SORT_ID":          cmdSort(t, false); break;
                 case "ANALYZE":          cmdAnalyze(t); break;
                 case "BENCHMARK":        cmdBenchmark(t); break;
+                case "RULES":            cmdRules(t); break;
+                case "MATRIX":           cmdMatrix(t); break;
                 case "TRACE":            cmdTrace(t); break;
                 case "HELP":             printHelp(); break;
                 case "EXIT":
@@ -354,7 +360,7 @@ public class Main {
         requireLoaded();
         LocalDate day;
         try {
-            day = LocalDate.parse(t.size() == 2 ? t.get(1) : OFFICIAL_DAY);
+            day = (t.size() == 2 && !t.get(1).isEmpty()) ? LocalDate.parse(t.get(1)) : simulationDay();
         } catch (DateTimeParseException e) {
             throw new IllegalArgumentException("invalid date '" + t.get(1) + "' (expected YYYY-MM-DD)");
         }
@@ -410,6 +416,135 @@ public class Main {
         }
     }
 
+    // The simulation date is taken from the loaded data (earliest original start), not hard-coded.
+    private LocalDate simulationDay() {
+        Flight[] all = scheduler.allFlights();
+        if (all.length == 0) {
+            throw new IllegalStateException("no flights loaded");
+        }
+        LocalDate day = all[0].getOriginalStartTime().toLocalDate();
+        for (Flight f : all) {
+            LocalDate d = f.getOriginalStartTime().toLocalDate();
+            if (d.isBefore(day)) {
+                day = d;
+            }
+        }
+        return day;
+    }
+
+    // Part G: two-level FKS perfect hashing over the 20 fixed crisis rule IDs. Needs no LOAD.
+    private void cmdRules(List<String> t) {
+        List<Integer> extra = new ArrayList<>();
+        for (int i = 1; i < t.size(); i++) {
+            if (!t.get(i).isEmpty()) {
+                extra.add(integer(t.get(i), "rule ID"));
+            }
+        }
+
+        PerfectHash table = new PerfectHash(PerfectHash.RULE_IDS, new Random(SEED));
+        System.out.println("=== RULES: FKS static perfect hashing of the 20 crisis rule IDs ===");
+        System.out.println(table.storageReport());
+
+        System.out.println("Present lookups (every stored rule ID):");
+        int found = 0;
+        for (int id : PerfectHash.RULE_IDS) {
+            boolean hit = table.contains(id);
+            if (hit) {
+                found++;
+            }
+            System.out.println("  " + id + " -> " + (hit ? "FOUND" : "NOT FOUND"));
+        }
+        System.out.println("  " + found + " of " + PerfectHash.RULE_IDS.length + " stored IDs found");
+
+        System.out.println("Absent lookups (IDs that are not rules):");
+        int[] absent = {100, 102, 150, 200, 284, 300, 0, 999999};
+        for (int id : absent) {
+            System.out.println("  " + id + " -> " + (table.contains(id) ? "FOUND" : "NOT FOUND"));
+        }
+
+        if (!extra.isEmpty()) {
+            System.out.println("Your lookups:");
+            for (int id : extra) {
+                System.out.println("  " + id + " -> " + (table.contains(id) ? "FOUND" : "NOT FOUND"));
+            }
+        }
+    }
+
+    // Part F: origin-to-destination flight-count matrix A and the two-leg route-count proxy A x A.
+    private void cmdMatrix(List<String> t) {
+        if (t.size() > 2) {
+            throw new IllegalArgumentException("usage: MATRIX [strassen_cutoff]");
+        }
+        requireLoaded();
+        int cutoff = (t.size() == 2 && !t.get(1).isEmpty()) ? integer(t.get(1), "cutoff") : MatrixOps.DEFAULT_CUTOFF;
+        if (cutoff < 1) {
+            throw new IllegalArgumentException("cutoff must be at least 1");
+        }
+
+        Flight[] all = scheduler.allFlights();
+        String[] airports = MatrixOps.airportCodes(all);
+        long[][] a = MatrixOps.buildFlightMatrix(all, airports);
+        long[][] classical = MatrixOps.multiplyClassical(a, a);
+        long[][] strassen = MatrixOps.multiplyStrassen(a, a, cutoff);
+        boolean equal = Arrays.deepEquals(classical, strassen);
+
+        int n = airports.length;
+        System.out.println("=== MATRIX: origin-to-destination flight counts ===");
+        System.out.println("Airports (" + n + ", lexicographic order): " + String.join(" ", airports));
+        System.out.println("A[i][j] = number of flights from airport i to airport j (all " + all.length + " flights counted)");
+        printMatrix("A", airports, a);
+        System.out.println("A x A = two-leg route-count proxy (NOT passenger flow, NOT a guaranteed connection count)");
+        printMatrix("A x A (classical O(n^3))", airports, classical);
+
+        long sumA = 0;
+        long sumA2 = 0;
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                sumA += a[i][j];
+                sumA2 += classical[i][j];
+            }
+        }
+        System.out.println("Sum of A = " + sumA + ", sum of A x A = " + sumA2);
+        System.out.println("Strassen (cutoff " + cutoff + ", zero-padded to " + paddedSize(n) + "x" + paddedSize(n)
+                + ", cropped back to " + n + "x" + n + ") equals classical: " + (equal ? "YES" : "NO"));
+        System.out.println("Timings for several sizes: BENCHMARK");
+    }
+
+    private static int paddedSize(int n) {
+        int m = 1;
+        while (m < n) {
+            m *= 2;
+        }
+        return m;
+    }
+
+    private static void printMatrix(String title, String[] airports, long[][] m) {
+        int n = airports.length;
+        if (n > 20) {
+            System.out.println(title + ": " + n + "x" + n + " matrix (too large to print; totals shown below)");
+            return;
+        }
+        int width = 4;
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                width = Math.max(width, String.valueOf(m[i][j]).length() + 1);
+            }
+        }
+        System.out.println(title + ":");
+        StringBuilder head = new StringBuilder(String.format("%-5s", ""));
+        for (String code : airports) {
+            head.append(String.format("%" + width + "s", code));
+        }
+        System.out.println(head);
+        for (int i = 0; i < n; i++) {
+            StringBuilder row = new StringBuilder(String.format("%-5s", airports[i]));
+            for (int j = 0; j < n; j++) {
+                row.append(String.format("%" + width + "d", m[i][j]));
+            }
+            System.out.println(row);
+        }
+    }
+
     private void cmdTrace(List<String> t) {
         expect(t, 2, "TRACE ON|OFF");
         String v = t.get(1).toUpperCase();
@@ -445,8 +580,10 @@ public class Main {
         System.out.println("                                                    scenario B");
         System.out.println("  MASS_CANCEL <start> <end>                         scenario C");
         System.out.println("  SORT_PRIORITY [rows]   SORT_ID [rows]");
-        System.out.println("  ANALYZE [YYYY-MM-DD]                              max-disruption range (divide and conquer)");
+        System.out.println("  ANALYZE [YYYY-MM-DD]                              max-disruption range (default: date of loaded flights)");
         System.out.println("  BENCHMARK [QUICK|FULL]                            timing experiments (default FULL)");
+        System.out.println("  RULES [rule_id ...]                               FKS perfect hashing of the 20 rule IDs (no LOAD needed)");
+        System.out.println("  MATRIX [strassen_cutoff]                          airport flight-count matrix A and A x A, classical vs Strassen");
         System.out.println("  TRACE ON|OFF                                      show hash probes, BST paths, sorting passes");
         System.out.println("  HELP   EXIT");
     }
