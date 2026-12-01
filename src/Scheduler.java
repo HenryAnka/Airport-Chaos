@@ -1,4 +1,4 @@
-// conflict checks + crisis recovery (Malak)
+// conflict checks + crisis recovery
 
 package src;
 
